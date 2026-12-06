@@ -3438,7 +3438,7 @@ autoUpdater.on('error', (err) => {
 
 ipcMain.on('install-update-now', (e) => {
   if (process.platform === 'darwin') {
-    shell.openExternal('https://github.com/sharp4real/privoobrowser/releases/latest');
+    openExternalSafely('https://github.com/sharp4real/privoobrowser/releases/latest');
     return;
   }
   if (IS_WIN) {
@@ -4636,11 +4636,27 @@ ipcMain.handle('open-mobile-window', (_e, url) => {
       },
     });
 
-    // A webview paints white until the guest page's own stylesheet loads —
-    // set its background before first paint so that flash reads as the
-    // phone shell's black instead of a stray white panel.
-    win.webContents.on('will-attach-webview', (_e2, webPreferences) => {
+    // The guest is still created from markup in mobile-frame.html, so give it
+    // the same isolation the main window's webviews are forced into. Without
+    // this, a compromised frame renderer could attach a <webview
+    // nodeintegration preload> and escape the sandbox through the phone view.
+    // The guest preload is deliberately cleared rather than replaced: this
+    // webview needs no preload, and swapping in webview-preload.js here broke
+    // external URL loading when it was tried.
+    win.webContents.on('will-attach-webview', (_e2, webPreferences, params) => {
+      delete webPreferences.preloadURL;
+      delete webPreferences.preload;
+      webPreferences.nodeIntegration = false;
+      webPreferences.nodeIntegrationInSubFrames = false;
+      webPreferences.contextIsolation = true;
+      webPreferences.webSecurity = true;
+      // A webview paints white until the guest page's own stylesheet loads —
+      // set its background before first paint so that flash reads as the
+      // phone shell's black instead of a stray white panel.
       webPreferences.backgroundColor = '#000000';
+      if (params && params.src && /^(data|javascript):/i.test(params.src)) {
+        params.src = 'about:blank';
+      }
     });
 
     const framePath = path.join(RENDERER_DIR, 'internal', 'mobile-frame.html');
@@ -4679,7 +4695,10 @@ ipcMain.handle('set-default-browser', () => {
         `}`,
       ], { detached: true, windowsHide: true }).unref();
     } catch {
-      shell.openExternal('ms-settings:defaultapps');
+      // Deliberate exception to OPEN_EXTERNAL_SCHEMES: this is a fixed OS
+      // settings URI (never page-supplied), and the whole point of the
+      // fallback is to get the user to Windows' own default-apps screen.
+      try { shell.openExternal('ms-settings:defaultapps'); } catch {}
     }
   } else {
     app.setAsDefaultProtocolClient('https');
