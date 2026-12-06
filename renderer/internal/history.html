@@ -350,7 +350,9 @@ function dayLabel(k){
   if(k===y) return 'Yesterday';
   return new Date(k).toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'});
 }
-function faviconUrl(url){ try{ return `https://icons.duckduckgo.com/ip3/${new URL(url).hostname}.ico`; }catch{ return ''; } }
+// No favicon service. A history page lists every site the user has visited;
+// asking a third party for one icon per row would hand it the whole profile
+// in a single burst of requests. The letter tile is the icon.
 
 function filteredItems(){ return query ? all.filter(h=>(h.title||'').toLowerCase().includes(query)||(h.url||'').toLowerCase().includes(query)) : all; }
 
@@ -381,7 +383,6 @@ function render(){
     grp.innerHTML=`<div class="day-header">${dayLabel(k)}</div>`;
 
     for(const h of items){
-      const fav=faviconUrl(h.url);
       const letter=((h.title||h.url||'?')[0]).toUpperCase();
       const host=(()=>{ try{ return new URL(h.url).hostname.replace(/^www\./,''); }catch{ return ''; } })();
 
@@ -392,16 +393,13 @@ function render(){
       item.style.setProperty('--i', String(Math.min(rowIndex++, 14)));
       item.innerHTML=
         `<input class="pick" type="checkbox" ${selected.has(h.visitTime)?'checked':''}>` +
-        `<div class="fav-wrap"><span class="fav-letter">${esc(letter)}</span>${fav?`<img src="${esc(fav)}" alt="" decoding="async"/>`:''}  </div>` +
+        `<div class="fav-wrap"><span class="fav-letter">${esc(letter)}</span></div>` +
         `<div class="hist-body"><div class="hist-title">${esc(h.title||h.url)}</div><div class="hist-url">${esc(host||h.url)}</div></div>` +
         `<span class="hist-time">${fmtTime(h.visitTime)}</span>` +
         `<div class="hist-actions">` +
           `<button class="act-btn" title="Remove" data-act="remove"><svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>` +
           (host?`<button class="act-btn" title="Remove all from ${esc(host)}" data-act="site" data-host="${esc(host)}"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15v-4H7l5-8v4h4l-5 8z"/></svg></button>`:'') +
         `</div>`;
-
-      const img=item.querySelector('.fav-wrap img');
-      if(img){ img.addEventListener('load',()=>{ if(img.naturalWidth>0) img.closest('.fav-wrap').classList.add('loaded'); }); img.addEventListener('error',()=>{ img.style.display='none'; }); }
 
       item.addEventListener('click', async(e)=>{
         const action=e.target.closest('[data-act]');

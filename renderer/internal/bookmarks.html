@@ -161,19 +161,12 @@ function applyAccent(hex){
       card.className = 'bm-card';
       const letter = (bm.name||bm.url||'?')[0].toUpperCase();
 
-      // Favicon dot — shows letter until the favicon loads
+      // Favicon dot — the bookmark's initial. Bookmark hosts are the user's
+      // reading list, so the tile is drawn locally instead of being asked for
+      // from an icon service.
       const dot = document.createElement('div');
       dot.className = 'bm-dot';
       dot.innerHTML = `<span class="bm-letter">${esc(letter)}</span>`;
-      try {
-        const faviconUrl = 'https://www.google.com/s2/favicons?sz=32&domain=' + encodeURIComponent(new URL(bm.url).hostname);
-        const img = document.createElement('img');
-        img.src = faviconUrl;
-        img.alt = '';
-        img.addEventListener('load', () => dot.classList.add('loaded'));
-        img.addEventListener('error', () => dot.classList.remove('loaded'));
-        dot.appendChild(img);
-      } catch { /* invalid URL — letter fallback stays */ }
 
       const info = document.createElement('div');
       info.className = 'bm-info';

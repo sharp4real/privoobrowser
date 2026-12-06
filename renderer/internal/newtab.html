@@ -2550,8 +2550,8 @@ function faviconHostOf(url) {
 // service returns the plain Google "G" for mail.google.com (not the
 // Gmail envelope) and nothing at all for WhatsApp. Spotify: its real
 // mark (green circle, black sound-wave arcs) reads better than the
-// favicon service's result. Discord/Instagram/Snapchat/etc. use the
-// normal lookup — they were resolving fine already.
+// favicon service's result. Everything else uses its initial as a local
+// tile: quick-link hosts are never sent to an icon service.
 const BRAND_ICON_SVG = {
   'whatsapp.com': '<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#25D366"/><path fill="#fff" d="M12 5.5a6.5 6.5 0 0 0-5.6 9.8L5.5 18.5l3.3-.9A6.5 6.5 0 1 0 12 5.5zm-2.7 3.6c.14 0 .3.01.43.02.14.01.3-.02.47.37.18.42.6 1.46.65 1.56.05.11.09.23.02.37-.07.14-.11.23-.22.35-.11.13-.23.28-.33.38-.11.11-.22.22-.1.44.13.22.57.98 1.24 1.6.85.8 1.57 1.05 1.79 1.17.22.11.35.1.48-.06.13-.16.55-.65.7-.87.15-.22.29-.19.49-.11.2.07 1.28.62 1.5.73.22.11.37.17.42.26.06.1.06.55-.13 1.08-.19.54-1.11 1.02-1.55 1.09-.4.06-.89.09-1.44-.09-.33-.1-.75-.24-1.3-.48-2.4-.9-3.88-3.25-4-3.4-.11-.16-.93-1.24-.93-2.36s.6-1.66.8-1.9c.2-.24.45-.3.6-.3z"/></svg>',
   'gmail.com': '<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#fff" stroke="#e3e1ef" stroke-width="1"/><path fill="#EA4335" d="M5 8.2 12 13l7-4.8V17a1 1 0 0 1-1 1h-1V9.9l-5 3.5-5-3.5V18H6a1 1 0 0 1-1-1z"/><path fill="#4285F4" d="M17 7H7a1 1 0 0 0-.85.47L12 12.1l5.85-4.63A1 1 0 0 0 17 7z"/></svg>',
@@ -2563,32 +2563,15 @@ function brandIconSvgFor(url) {
   const h = faviconHostOf(url);
   return h ? BRAND_ICON_SVG[h] || null : null;
 }
-function faviconUrl(url) {
-  const h = faviconHostOf(url);
-  return h ? `https://www.google.com/s2/favicons?domain=${h}&sz=64` : '';
-}
-function faviconFallbackUrl(url) {
-  const h = faviconHostOf(url);
-  return h ? `https://icons.duckduckgo.com/ip3/${h}.ico` : '';
-}
+// Nothing here asks an icon service about a quick-link host: that list is the
+// user's own shortcuts, and a new tab is opened dozens of times a day.
 
-// Show the chosen search engine's colored favicon in the search bar (UC-style),
-// falling back to the grey magnifying glass if it can't load (e.g. offline or
-// a custom engine).
-const ENGINE_ICON_HOST = {
-  google:'google.com', bing:'bing.com', duckduckgo:'duckduckgo.com',
-  brave:'search.brave.com', startpage:'startpage.com', ecosia:'ecosia.org',
-  qwant:'qwant.com', yandex:'yandex.com', kagi:'kagi.com',
-};
-function setSearchIcon(engine) {
-  const form = document.getElementById('search-form');
-  const img = document.getElementById('search-icon-img');
-  if (!form || !img) return;
-  const host = ENGINE_ICON_HOST[engine];
-  if (!host) { form.classList.remove('has-engine-icon'); return; }
-  img.onload = () => form.classList.add('has-engine-icon');
-  img.onerror = () => form.classList.remove('has-engine-icon');
-  img.src = 'https://icons.duckduckgo.com/ip3/' + host + '.ico';
+// The search bar's own magnifier is the icon. Loading the engine's favicon on
+// every new tab told an icon service which engine this user searches with;
+// nothing is fetched now, so the setting below is only kept so existing
+// callers stay valid.
+function setSearchIcon() {
+  document.getElementById('search-form')?.classList.remove('has-engine-icon');
 }
 
 function letterAvatar(name) {
@@ -2607,7 +2590,6 @@ function renderQL() {
     el.className = 'ql-item';
 
     const brandSvg = brandIconSvgFor(ql.url);
-    const fav = faviconUrl(ql.url);
     el.innerHTML =
       `<div class="ql-ico"></div>` +
       `<span class="ql-name" title="${escHtml(ql.url)}">${escHtml(ql.name)}</span>` +
@@ -2615,21 +2597,6 @@ function renderQL() {
     const ico = el.querySelector('.ql-ico');
     if (brandSvg) {
       ico.innerHTML = brandSvg;
-    } else if (fav) {
-      const img = new Image();
-      img.alt = '';
-      img.addEventListener('error', () => {
-        const fb = faviconFallbackUrl(ql.url);
-        if (fb && img.src !== fb) { img.src = fb; return; }
-        ico.textContent = '';
-        const span = document.createElement('span');
-        span.style.fontSize = '16px';
-        span.style.fontWeight = '600';
-        span.textContent = letterAvatar(ql.name);
-        ico.appendChild(span);
-      });
-      img.src = fav;
-      ico.appendChild(img);
     } else {
       const span = document.createElement('span');
       span.style.fontSize = '16px';
@@ -2934,8 +2901,12 @@ async function fetchSuggestions(q) {
   try { hist = (await api.historyAutocomplete?.(typed)) || []; } catch {}
   if (myGen !== ssGen) return;
 
+  // Same gate the omnibox uses: the "Search suggestions" setting has to be on
+  // before a keystroke leaves the machine.
   let remote = [];
-  try { remote = (await api.getSuggestions(typed, searchEngine)) || []; } catch {}
+  if (ntpSettings?.searchSuggestions === true) {
+    try { remote = (await api.getSuggestions(typed, searchEngine)) || []; } catch {}
+  }
   if (myGen !== ssGen) return;
   // The field moved on while we waited.
   if (qInput.value.trim() !== typed) return;

@@ -564,8 +564,23 @@ if (location.protocol === 'privoo:') {
 // Password manager bridge (guest page main world ↔ host renderer).
 if (location.protocol !== 'privoo:') {
   try {
+    // Two things were wrong with the open-ended version of this bridge. It
+    // forwarded any channel the page named, so a site could drive host UI
+    // ('open-vpn-panel', 'navigate', 'file-picker-request') by calling it
+    // directly; and a fill request needed no interaction at all, so any page
+    // with a saved login could have the credential dropped into its own DOM
+    // on load. Only the autofill channels pass, and a fill request has to come
+    // while the document is user-activated.
+    const BRIDGE_CHANNELS = new Set([
+      'password-request-fill', 'password-offer-save', 'identity-request-fill',
+    ]);
     contextBridge.exposeInMainWorld('privooPassword', {
-      send: (channel, data) => ipcRenderer.sendToHost(channel, data || {}),
+      send: (channel, data) => {
+        if (!BRIDGE_CHANNELS.has(channel)) return;
+        if (channel === 'password-request-fill' && navigator.userActivation &&
+            !navigator.userActivation.isActive) return;
+        ipcRenderer.sendToHost(channel, data || {});
+      },
     });
   } catch { /* already exposed */ }
 }

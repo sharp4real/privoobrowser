@@ -4334,7 +4334,6 @@ function renderPasswordList() {
 
   for (const p of items) {
     const host = (() => { try { return new URL(p.origin).hostname.replace(/^www\./, ''); } catch { return p.origin; } })();
-    const favUrl = (() => { try { return `https://icons.duckduckgo.com/ip3/${new URL(p.origin).hostname}.ico`; } catch { return ''; } })();
     const revealed = _pwRevealed.has(p.id);
 
     const row = document.createElement('div');
@@ -4356,19 +4355,9 @@ function renderPasswordList() {
         `<button class="pw-act danger" data-act="delete" title="Delete saved password">${PW_ICONS.trash}</button>` +
       `</div>`;
 
-    // Try to load a real favicon. On success, swap out the placeholder
-    // glyph; on failure, leave the glyph in place (so the row never has an
-    // empty hole if the favicon CDN gets blocked or is unreachable).
-    if (favUrl) {
-      const favEl = row.querySelector('.pw-fav');
-      const img = new Image();
-      img.referrerPolicy = 'no-referrer';
-      img.addEventListener('load', () => {
-        if (favEl) { favEl.innerHTML = ''; favEl.appendChild(img); }
-      }, { once: true });
-      img.addEventListener('error', () => { /* keep fallback glyph */ }, { once: true });
-      img.src = favUrl;
-    }
+    // The lock glyph is the icon. A saved-password origin list is about as
+    // sensitive as browsing data gets, and looking one up per row would send
+    // every site the user has an account on to an icon service.
 
     if (revealed) {
       // Render plaintext synchronously if already revealed.

@@ -57,7 +57,25 @@ function buildPasswordAutofillScript() {
       f.pass.dispatchEvent(new Event('change', { bubbles: true }));
     }
   }
-  HOST('password-request-fill', { origin: origin(), url: location.href });
+  // Ask for the fill only once the user actually touches the login form. Firing
+  // this at document load meant every site with a saved login got the
+  // credential written into its own DOM with no interaction whatsoever, which
+  // is the shape of a harvesting page. One request per page, on the first focus
+  // or click inside a form that has a password field.
+  var _pwAsked = false;
+  function requestFill() {
+    if (_pwAsked) return;
+    _pwAsked = true;
+    HOST('password-request-fill', { origin: origin(), url: location.href });
+  }
+  document.addEventListener('focusin', function(ev) {
+    if (!ev.target || !ev.target.closest || !ev.target.closest('form')) return;
+    if (findLoginFields()) requestFill();
+  }, true);
+  document.addEventListener('pointerdown', function(ev) {
+    if (!ev.target || !ev.target.closest || !ev.target.closest('form')) return;
+    if (findLoginFields()) requestFill();
+  }, true);
   document.addEventListener('submit', function(ev) {
     var f = findLoginFields();
     if (!f) return;

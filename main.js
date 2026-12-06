@@ -1517,10 +1517,19 @@ function isRelaxedThirdPartyCookieHost(hostname) {
   if (h === 'hcaptcha.io'  || h.endsWith('.hcaptcha.io'))  return true;
   if (h === 'arkoselabs.com' || h.endsWith('.arkoselabs.com')) return true;
   if (h.endsWith('.funcaptcha.com')) return true;
-  if (h.endsWith('.cloudflareinsights.com')) return true;
   if (h === 'challenges.cloudflare.com') return true;
   if (h.endsWith('.turnstile.cloudflare.com')) return true;
   return false;
+}
+
+/** Full hostname of the document a webContents is showing. Same source of
+ *  truth as documentBaseDomain, kept whole for the checks that have to ask "is
+ *  this the same site family?" rather than "is this the same base domain?". */
+function documentHostname(wcId) {
+  if (!wcId) return '';
+  const wc = webContents.fromId(wcId);
+  if (!wc || wc.isDestroyed()) return '';
+  return hostnameOf(wc.getURL());
 }
 
 function documentBaseDomain(wcId) {
@@ -2194,7 +2203,15 @@ function setupHeaderPrivacy(sess) {
     if (settings.blockThirdPartyCookies && details.resourceType !== 'mainFrame') {
       const reqDomain  = baseDomain(reqHostname);
       const pageDomain = documentBaseDomain(details.webContentsId);
-      if (pageDomain && reqDomain && reqDomain !== pageDomain && !isRelaxedThirdPartyCookieHost(reqHostname)) {
+      const pageHost   = documentHostname(details.webContentsId);
+      // The relaxed list exists for OAuth/SSO/CDN hops *within one family* — a
+      // page on facebook.com loading fbcdn.net. Exempting the request host on
+      // its own meant any page anywhere could embed facebook.com, tiktok.com or
+      // an X widget and keep its third-party cookie, which is the exact thing
+      // this setting exists to stop.
+      const sameFamily = isRelaxedThirdPartyCookieHost(reqHostname) &&
+                         isRelaxedThirdPartyCookieHost(pageHost);
+      if (pageDomain && reqDomain && reqDomain !== pageDomain && !sameFamily) {
         for (const key of Object.keys(headers)) {
           if (key.toLowerCase() === 'cookie') { delete headers[key]; stats.blockedCookies++; }
         }
@@ -2334,7 +2351,7 @@ async function runBoostedDownload(url, savePath, id, record, totalBytes) {
     if (now - lastBroadcast < 200 && received < totalBytes) return; // throttle UI updates
     lastBroadcast = now;
     const patch = { receivedBytes: received, state: 'progressing' };
-    downloadStore.update(id, patch);
+    dlUpdate(id, patch);
     broadcastAll('download-update', { ...record, ...patch });
   };
   try {
@@ -2346,7 +2363,7 @@ async function runBoostedDownload(url, savePath, id, record, totalBytes) {
     await Promise.all(tasks);
     fs.closeSync(fd);
     const patch = { state: 'completed', endTime: Date.now(), receivedBytes: totalBytes };
-    downloadStore.update(id, patch);
+    dlUpdate(id, patch);
     activeDownloads.delete(id);
     broadcastAll('download-update', { ...record, ...patch });
   } catch (e) {
@@ -2354,13 +2371,34 @@ async function runBoostedDownload(url, savePath, id, record, totalBytes) {
     try { fs.unlinkSync(savePath); } catch {}
     console.warn('Privoo: boosted download failed, no partial file kept:', e.message);
     const patch = { state: 'interrupted', endTime: Date.now() };
-    downloadStore.update(id, patch);
+    dlUpdate(id, patch);
     activeDownloads.delete(id);
     broadcastAll('download-update', { ...record, ...patch });
   }
 }
 
-function setupDownloads(sess) {
+// A download started in a private window still lands on disk and still shows in
+// that window's own list, but it must not reach the shared downloads.json: that
+// file survives the window, is readable from the normal profile, and is a
+// durable record of the URLs someone chose to download privately. The wrappers
+// below are the only places that touch the store.
+const _ephemeralDownloadIds = new Set();
+const _dlStore = downloadStore;
+function dlAdd(rec) {
+  if (rec && _ephemeralDownloadIds.has(rec.id)) return;
+  _dlStore.add(rec);
+}
+function dlUpdate(id, patch) {
+  if (_ephemeralDownloadIds.has(id)) return;
+  _dlStore.update(id, patch);
+}
+function dlRemove(id) {
+  if (_ephemeralDownloadIds.has(id)) return;
+  _dlStore.remove(id);
+}
+
+function setupDownloads(sess, opts = {}) {
+  const ephemeral = !!opts.ephemeral;
   // url -> timestamp of the last time we started downloading it. Used only
   // by the duplicate guard below.
   const _recentDownloadStarts = new Map();
@@ -2390,6 +2428,7 @@ function setupDownloads(sess) {
     // normally — without this guard that retry would probe again and loop.
     const boostBypass = _boostBypassUrls.delete(item.getURL());
     const id = `dl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    if (ephemeral) _ephemeralDownloadIds.add(id);
     let savePath = path.join(
       settings.downloadPath || app.getPath('downloads'),
       item.getFilename(),
@@ -2419,7 +2458,7 @@ function setupDownloads(sess) {
       startTime: Date.now(),
       endTime: null,
     };
-    downloadStore.add(record);
+    dlAdd(record);
     // The id of the page that started this. A site that opens a new tab just
     // to serve a file leaves that tab behind on a blank page; the renderer
     // uses this to find it and close it, the way every other browser does.
@@ -2433,14 +2472,14 @@ function setupDownloads(sess) {
       probeRangeSupport(downloadUrl).then((info) => {
         if (info && info.totalBytes >= DOWNLOAD_BOOST_MIN_BYTES) {
           record.totalBytes = info.totalBytes;
-          downloadStore.update(id, { totalBytes: info.totalBytes });
+          dlUpdate(id, { totalBytes: info.totalBytes });
           broadcastAll('download-boost-started', { id, filename: record.filename });
           runBoostedDownload(downloadUrl, savePath, id, record, info.totalBytes);
         } else {
           // Not worth boosting (small file or server doesn't support ranges) —
           // the item is already cancelled, so re-trigger a normal download,
           // marked to bypass the boost check this next time around.
-          downloadStore.remove(id);
+          dlRemove(id);
           _boostBypassUrls.add(downloadUrl);
           try { if (wc && !wc.isDestroyed()) wc.downloadURL(downloadUrl); } catch {}
         }
@@ -2454,13 +2493,13 @@ function setupDownloads(sess) {
     item.on('updated', (_e, state) => {
       const received = item.getReceivedBytes();
       const patch = { receivedBytes: received, state };
-      downloadStore.update(id, patch);
+      dlUpdate(id, patch);
       broadcastAll('download-update', { ...record, ...patch });
     });
 
     item.once('done', (_e, state) => {
       const patch = { state, endTime: Date.now(), receivedBytes: item.getReceivedBytes() };
-      downloadStore.update(id, patch);
+      dlUpdate(id, patch);
       activeDownloads.delete(id);
       broadcastAll('download-update', { ...record, ...patch });
     });
@@ -2508,9 +2547,7 @@ function applyRuntimeSettings(settings) {
     if (wc.isDestroyed() || wc.getType() !== 'webview') continue;
     applyGuestBackground(wc, settings);
     try {
-      wc.setWebRTCIPHandlingPolicy(
-        settings.webrtcProtection ? 'default_public_interface_only' : 'default',
-      );
+      wc.setWebRTCIPHandlingPolicy(webrtcPolicyFor(settings));
     } catch { /* ignore */ }
     // Keep each live tab's `prefers-color-scheme` in sync. This used to pin
     // every compatibility host to light, which is how Google and TikTok ended
@@ -2828,7 +2865,7 @@ function flushAllCookieStores() {
 // queries, iframe inheritance). The check handler used to return true for
 // everything, so those checks reported "granted" for permissions the prompt
 // path would have denied.
-function permissionAllowed(permission, settings) {
+function permissionAllowed(permission, settings, details) {
   if (permission === 'geolocation') return !!settings.allowGeolocation;
   // Hard-deny APIs with no real use in a privacy browser. We deliberately do
   // NOT block publickey-credentials-{get,create} — modern OAuth hands out the
@@ -2839,8 +2876,32 @@ function permissionAllowed(permission, settings) {
     // Fingerprinting surfaces: an idle detector reports whether the machine is
     // in use, and openExternal hands a page-supplied URL to another app.
     'idle-detection', 'openExternal',
+    // Reading the clipboard with no gesture, capturing the screen, enumerating
+    // installed fonts and reading device sensors all identify the machine.
+    // There is no prompt UI behind these, so granting them is granting them
+    // silently to any page that asks.
+    'clipboard-read', 'display-capture', 'local-fonts', 'sensors',
+    'keyboardLock', 'window-management', 'unknown',
   ];
-  return !denied.includes(permission);
+  if (denied.includes(permission)) return false;
+  // Camera/mic are granted for the top-level page only. A cross-origin iframe
+  // (an ad, an embed, a tracker) has no business asking, and before this the
+  // answer was a silent yes for every frame on every site.
+  if (permission === 'media') return !details || details.isMainFrame !== false;
+  return true;
+}
+
+// One place decides the WebRTC policy. Behind a proxy, non-proxied UDP is what
+// leaks the real address: ICE/STUN candidates travel outside SOCKS, so a page
+// can learn the IP the browser is otherwise hiding. Not proxied, masking local
+// interfaces is enough; 'default' is only for users who turned protection off.
+function webrtcPolicyFor(settings, opts = {}) {
+  const proxied = settings.proxyMode === 'tor' || settings.proxyMode === 'manual';
+  if (proxied) return 'disable_non_proxied_udp';
+  if (settings.webrtcProtection === false) return 'default';
+  // Google's bot detection flags the masked policy, so its pages keep the
+  // default one — the documented tradeoff that stops endless reCAPTCHAs.
+  return opts.googleCompat ? 'default' : 'default_public_interface_only';
 }
 
 // ── External links ─────────────────────────────────────────────────────
@@ -2864,19 +2925,19 @@ function openExternalSafely(rawUrl) {
   }
 }
 
-async function hardenSession(sess) {
+async function hardenSession(sess, opts = {}) {
   await setupAdBlocking(sess);
   setupHeaderPrivacy(sess);
-  setupDownloads(sess);
+  setupDownloads(sess, opts);
   _proxiedSessions.add(sess);
   applyProxyToSession(sess, settingsStore.load());
   sess.cookies.on('changed', () => scheduleCookieFlush(sess));
 
-  sess.setPermissionRequestHandler((_wc, permission, cb) => {
-    cb(permissionAllowed(permission, settingsStore.load()));
+  sess.setPermissionRequestHandler((_wc, permission, cb, details) => {
+    cb(permissionAllowed(permission, settingsStore.load(), details));
   });
-  sess.setPermissionCheckHandler((_wc, permission) => {
-    return permissionAllowed(permission, settingsStore.load());
+  sess.setPermissionCheckHandler((_wc, permission, _origin, details) => {
+    return permissionAllowed(permission, settingsStore.load(), details);
   });
 }
 
@@ -3731,9 +3792,9 @@ app.on('web-contents-created', (_event, contents) => {
   // mark-mobile-webview, which get their device identity set explicitly.
   if (!_mobileEmulatedDevices.has(contents.id)) contents.setUserAgent(CHROME_UA);
 
-  if (settingsStore.load().webrtcProtection) {
-    contents.setWebRTCIPHandlingPolicy('default_public_interface_only');
-  }
+  try {
+    contents.setWebRTCIPHandlingPolicy(webrtcPolicyFor(settingsStore.load()));
+  } catch { /* ignore */ }
 
   // Popup blocking works on one question: did the user just do something?
   // A page that opens a window a second after a click is acting on that
@@ -4164,11 +4225,7 @@ app.on('web-contents-created', (_event, contents) => {
       const url = (() => { try { return contents.getURL(); } catch { return ''; } })();
       const host = hostnameOf(url);
       const isGoogle = host === 'google.com' || host.endsWith('.google.com');
-      contents.setWebRTCIPHandlingPolicy(
-        (s.webrtcProtection !== false) && !isGoogle
-          ? 'default_public_interface_only'
-          : 'default'
-      );
+      contents.setWebRTCIPHandlingPolicy(webrtcPolicyFor(s, { googleCompat: isGoogle }));
     } catch { /* ignore */ }
   };
   contents.on('did-navigate', reapplyWebRTC);
@@ -4460,15 +4517,24 @@ function mimeFromExt(filePath) {
 // minimizeToTray off, etc), never on a close-to-tray, which just hides the
 // window rather than firing before-quit at all.
 let _exitDataCleared = false;
+// Set while clearing on exit: the window is still open at that point and its own
+// pagehide flush would otherwise write the whole tab list back to disk right
+// after it was cleared.
+let _suppressSessionSave = false;
 app.on('before-quit', async (event) => {
   if (_exitDataCleared) return;
   const s = settingsStore.load();
   if (!s.clearDataOnExit) return;
   event.preventDefault();
   _exitDataCleared = true;
+  _suppressSessionSave = true;
   try {
     historyStore.clearAll();
     downloadStore.clearAll();
+    // The open-tab list is browsing data too, and it was the one file this path
+    // never cleared — worse, the renderer re-saved it on pagehide, after the
+    // clear. Suppress that flush and drop the stored session here.
+    sessionStore.save({});
     await clearSessionData({ cache: true, cookies: true, siteData: true });
   } catch (e) {
     console.warn('Privoo: clear data on exit failed:', e.message);
@@ -6828,7 +6894,7 @@ ipcMain.handle('remove-history-domain', (_e, hostname) => historyStore.removeDom
 // ---------------------------------------------------------------------------
 ipcMain.handle('get-downloads',   () => downloadStore.load());
 ipcMain.handle('clear-downloads', () => downloadStore.clearAll());
-ipcMain.handle('remove-download', (_e, id) => downloadStore.remove(id));
+ipcMain.handle('remove-download', (_e, id) => dlRemove(id));
 
 // Only paths that are actually in the download store may be passed to
 // shell.openPath / showItemInFolder / getFileIcon. Without this guard, any
@@ -6909,7 +6975,7 @@ async function openIncognitoWindow() {
   registerMarianaProtocolForSession(incognitoSession);
   // Apply the same privacy hardening the default session gets so the
   // private window doesn't behave worse than a regular one.
-  try { await hardenSession(incognitoSession); } catch (e) {
+  try { await hardenSession(incognitoSession, { ephemeral: true }); } catch (e) {
     console.warn('Privoo: incognito hardenSession failed:', e.message);
   }
   const win = createWindow({ session: incognitoSession, incognito: true, partition });
@@ -6935,6 +7001,7 @@ ipcMain.handle('open-incognito-window', async () => {
 
 ipcMain.handle('get-tab-session', () => sessionStore.load());
 ipcMain.handle('save-tab-session', (_e, payload) => {
+  if (_suppressSessionSave) return { ok: true };
   try {
     sessionStore.save(payload && typeof payload === 'object' ? payload : {});
     return { ok: true };
@@ -6948,6 +7015,7 @@ ipcMain.handle('save-tab-session', (_e, payload) => {
 // (debounced) save above can be lost if the app quits before it fires, which
 // is why closed tabs could reappear after a quick close-and-quit.
 ipcMain.on('save-tab-session-sync', (e, payload) => {
+  if (_suppressSessionSave) return;
   try { sessionStore.save(payload && typeof payload === 'object' ? payload : {}); } catch {}
   e.returnValue = true;
 });
@@ -7057,27 +7125,6 @@ ipcMain.handle('picker:incognito', async () => {
     args.push('--privoo-skip-picker', '--privoo-incognito');
     app.relaunch({ args });
     app.exit(0);
-  }
-});
-
-ipcMain.handle('weather-snippet', async (_e, location) => {
-  const loc = typeof location === 'string' ? location.trim() : '';
-  const pathPart = loc ? `/${encodeURIComponent(loc)}` : '';
-  const url = `https://wttr.in${pathPart}?format=%l:+%C+%t&u=0`;
-  try {
-    const r = await fetch(url, {
-      headers: { 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!r.ok) return { ok: false, text: 'Weather unavailable' };
-    let text = (await r.text()).trim();
-    // Clean up the text - remove extra spaces and format nicely
-    text = text.replace(/\s+/g, ' ').trim();
-    if (!text || text.length < 3) return { ok: false, text: 'Weather unavailable' };
-    return { ok: true, text };
-  } catch (err) {
-    console.warn('Weather fetch error:', err.message);
-    return { ok: false, text: 'Weather unavailable' };
   }
 });
 
@@ -7259,7 +7306,11 @@ ipcMain.handle('search-suggestions', async (_e, { query, engine }) => {
   try {
     const enc = encodeURIComponent(query);
     const urlFn = SUGGESTION_URLS[engine] || SUGGESTION_URLS.google;
-    const resp = await fetch(urlFn(enc), {
+    // net.fetch, not the global one: Electron's net goes through the default
+    // session, so the user's proxy/PAC and Chromium's own resolver apply. The
+    // global fetch is Node's undici, which ignores both — in Tor mode every
+    // keystroke left over the real IP after a plaintext system DNS lookup.
+    const resp = await net.fetch(urlFn(enc), {
       headers: { 'User-Agent': CHROME_UA },
       signal: AbortSignal.timeout(1500),
     });

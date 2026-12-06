@@ -124,7 +124,10 @@ const DEFAULTS = {
   // the query is appended, or include "%s" where the query should land.
   // Example: https://www.example.com/search?q=%s
   customSearchUrl: '',
-  searchSuggestions: true,
+  // Off by default. Typing in the address bar is the most private thing a
+  // person does in a browser, and a suggestion request hands that text to the
+  // search engine before Enter is ever pressed.
+  searchSuggestions: false,
 
   // Privacy
   adBlocking: true,

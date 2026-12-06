@@ -15,7 +15,7 @@
 
 const path    = require('path');
 const fs      = require('fs');
-const { app } = require('electron');
+const { app, net } = require('electron');
 
 // ---------------------------------------------------------------------------
 // Config
@@ -73,7 +73,11 @@ async function downloadList() {
   let lastErr = null;
   for (const url of LIST_URLS) {
     try {
-      const res = await fetch(url);
+      // net.fetch, not global fetch: this is Node's undici, which never sees
+      // the session, so the blocklist refresh would resolve and connect from
+      // the real IP even with Tor or a manual proxy selected. Electron's net
+      // goes through the default session, so the user's proxy applies.
+      const res = await net.fetch(url);
       if (!res.ok) { lastErr = new Error(`HTTP ${res.status} (${url})`); continue; }
       const text = await res.text();
       if (!text || text.length < 1024) { lastErr = new Error(`Empty or tiny body (${url})`); continue; }

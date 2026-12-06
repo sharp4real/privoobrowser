@@ -39,6 +39,29 @@ function hasFfmpeg() {
   return _ffmpegCache;
 }
 
+/**
+ * Proxy flags for the child process.
+ *
+ * yt-dlp is a separate binary: it never sees Electron's session, so the PAC
+ * script applyProxyToSession() installs has no effect on it. Left unfiltered,
+ * a download started in Tor or manual-proxy mode connects from the real IP
+ * while the page that asked for it went through the proxy. Same settings the
+ * session plumbing reads (proxyMode / proxyUrl / proxyTorPort).
+ */
+function proxyArgs(settings) {
+  const s = settings || {};
+  if (s.proxyMode === 'tor') {
+    const p = parseInt(s.proxyTorPort, 10);
+    const port = (p >= 1 && p <= 65535) ? p : 9100;
+    return ['--proxy', `socks5://127.0.0.1:${port}`];
+  }
+  if (s.proxyMode === 'manual') {
+    const raw = String(s.proxyUrl || '').trim();
+    if (raw) return ['--proxy', raw];
+  }
+  return [];
+}
+
 /** Format selector for a requested quality, honouring ffmpeg availability. */
 function formatArgs(format) {
   if (format === 'mp3') {
@@ -105,6 +128,7 @@ function downloadMedia(url, settings, opts, onProgress) {
   const template = path.join(outDir, '%(title).80B [%(id)s].%(ext)s');
   const args = [
     '-o', template,
+    ...proxyArgs(settings),
     '--no-mtime', '--no-playlist',
     // --newline makes yt-dlp emit one progress line per update instead of
     // rewriting a single line with \r, which is what makes streaming possible.
@@ -214,7 +238,7 @@ function inspect(url, settings) {
     }
     let child;
     try {
-      child = spawn(bin, ['-J', '--no-playlist', '--no-warnings', String(url).trim()], { windowsHide: true });
+      child = spawn(bin, ['-J', ...proxyArgs(settings), '--no-playlist', '--no-warnings', String(url).trim()], { windowsHide: true });
     } catch {
       resolve({ ok: false, error: 'not-found' });
       return;
@@ -246,7 +270,7 @@ function inspect(url, settings) {
 function probe(settings) {
   const bin = resolveBinary(settings);
   return new Promise((resolve) => {
-    const child = spawn(bin, ['--version'], { windowsHide: true });
+    const child = spawn(bin, ['--version', ...proxyArgs(settings)], { windowsHide: true });
     let out = '';
     child.stdout?.on('data', (d) => { out += d.toString(); });
     child.stderr?.on('data', (d) => { out += d.toString(); });

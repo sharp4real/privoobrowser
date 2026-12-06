@@ -16,21 +16,51 @@ Everything you do stays on your device.
 
 ---
 
-## What's new in 6.0.7
+## What's new in 6.0.8
 
-A new mark, drawn rather than generated.
+The ghost is back, and the browser stopped talking to people you never asked it to.
 
-- **The icon is a vector again.** `logo.svg` is the source: a stem, a solid
-  round bowl and the green counter dot on the cream tile, four shapes on a
-  1024-unit grid with no gradients and no effects. `logo.png`, `logo.ico`
-  (16–256px) and `logo.icns` (16–1024px) are all rasterised from that file, so
-  every size is sharp instead of being resampled from a picture.
-- **Mobile View is sandboxed like the main window.** Its webview used to inherit
-  whatever the phone-frame page's markup asked for; it now gets
-  `nodeIntegration` off, `contextIsolation` on, a cleared preload, and no
-  `data:`/`javascript:` guests.
-- **The last page-facing external link goes through the scheme allowlist**, so
-  nothing a page can reach hands an arbitrary URL to the OS.
+- **The original logo is restored.** `logo.png`, `logo.ico` (seven sizes) and
+  `logo.icns` are the old ghost artwork again, exactly as they were before the
+  generated shield icon.
+- **No third-party favicon lookups.** History, bookmarks, the new tab page, the
+  sidebar, the bookmarks bar, the tab strip, the saved-password list and the
+  command palette each fetched site icons from Google's `s2/favicons` or
+  DuckDuckGo's `ip3` — which handed a third party the hostname of every site you
+  had visited, bookmarked or saved a password for, permanently, with no setting
+  to stop it. Those requests are gone. Pages still supply their own icons;
+  everything else falls back to a local glyph.
+- **Search suggestions are opt-in and stay out of private windows.** They were
+  on by default, fired a few milliseconds after each keystroke, and asked the
+  search engine for the text before Enter was pressed. They now default off, the
+  new tab page honours the same switch, and a private window never sends them.
+- **Suggestions go through the proxy.** The request used Node's `fetch`, which
+  ignores both the proxy and Chromium's resolver, so in Tor mode typing still
+  left over the real IP after a plaintext DNS lookup. It uses `net.fetch` now,
+  and the dead `weather-snippet` handler that had the same problem is gone.
+- **A saved password needs a real gesture.** The autofill script asked for the
+  credential at document load, so any site with a saved login had the password
+  written into its own DOM without a single interaction. It now asks once, on
+  the first click or focus inside the login form, and the guest bridge forwards
+  only the three autofill channels — it used to forward whatever channel name a
+  page asked for, including ones that drive browser UI.
+- **Private windows leave no record.** Downloads started privately were written
+  into the shared `downloads.json`; Discord Rich Presence published private tab
+  titles and hostnames; the save-password bar could store a private login. All
+  three are gated now.
+- **Clear-on-exit clears the tab session.** It never did, and the renderer wrote
+  the open-tab list back to disk on `pagehide`, right after the wipe.
+- **Third-party cookies stay blocked across site families.** The OAuth/SSO
+  exemption matched the request host on its own, so any page anywhere could
+  embed Facebook, TikTok or X and keep their tracking cookies. It applies only
+  within one family now, and the Cloudflare analytics host is off the list.
+- **WebRTC stops leaking the real address behind a proxy**
+  (`disable_non_proxied_udp`), camera and mic requests are refused for
+  cross-origin iframes, and clipboard-read, screen capture, local fonts,
+  sensors, HID/serial/USB and `unknown` permissions are denied instead of
+  silently granted — there is no prompt UI behind them to say yes to.
+- **yt-dlp and the blocklist downloader use the proxy** instead of connecting
+  straight out from the real IP.
 
 ## What's new in 6.0.6
 

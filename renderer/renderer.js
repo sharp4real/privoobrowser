@@ -825,11 +825,16 @@ const STOP_ICON   = `<svg viewBox="0 0 24 24" width="18" height="18"><path d="M1
 const RELOAD_ICON = `<svg viewBox="0 0 24 24" width="18" height="18"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>`;
 const DEFAULT_FAVICON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='16' height='16'%3E%3Cpath fill='%235f6368' d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z'/%3E%3C/svg%3E")`;
 
-function faviconFallbackForUrl(url) {
-  try {
-    const host = new URL(url).hostname;
-    return `https://icons.duckduckgo.com/ip3/${host}.ico`;
-  } catch { return null; }
+// The globe as a bare URL, for the call sites that set an image source instead
+// of a CSS value. Every per-host icon lookup the chrome used to make — Google's
+// s2 service, DuckDuckGo's ip3 — is gone: those requests handed the hostname of
+// every tab, bookmark, sidebar shortcut and history row to a third party. Pages
+// still supply their own icons through page-favicon-updated; when they do not,
+// this is what shows.
+const LOCAL_FAVICON_URL = DEFAULT_FAVICON.slice(5, -2);
+
+function faviconFallbackForUrl(_url) {
+  return LOCAL_FAVICON_URL;
 }
 
 function applyTabFavicon(tab, iconUrl) {
@@ -1517,11 +1522,9 @@ function updateBookmarkButton() {
   bookmarkBtn.classList.toggle('active', canBookmark && isBookmarkUrl(url));
 }
 
-function bookmarkFaviconUrl(url) {
-  try {
-    const h = new URL(url).hostname;
-    return `https://icons.duckduckgo.com/ip3/${h}.ico`;
-  } catch { return ''; }
+function bookmarkFaviconUrl(_url) {
+  // No remote lookup: the chip's letter tile is the icon.
+  return '';
 }
 
 function renderBookmarksBar() {
@@ -1718,13 +1721,12 @@ function brandIconSvgFor(url) {
   const h = faviconHostFor(url);
   return h ? BRAND_ICON_SVG[h] || null : null;
 }
-function faviconForSidebar(url) {
-  const h = faviconHostFor(url);
-  return h ? `https://www.google.com/s2/favicons?domain=${h}&sz=64` : '';
+function faviconForSidebar(_url) {
+  // Local brand SVGs first, then the letter tile. Nothing here is fetched.
+  return '';
 }
-function faviconFallbackForSidebar(url) {
-  const h = faviconHostFor(url);
-  return h ? `https://icons.duckduckgo.com/ip3/${h}.ico` : '';
+function faviconFallbackForSidebar(_url) {
+  return '';
 }
 
 // Fixed, non-removable quick-access shortcuts to Privoo's own pages — always
@@ -4019,6 +4021,8 @@ async function handlePasswordFillRequest(tab, _payload) {
 
 function showPasswordSaveOffer(tab, payload) {
   if (!passwordSaveBar || settings?.passwordManagerEnabled === false) return;
+  // Never offer to write a credential to disk from a private window.
+  if (window.privoo?.incognitoPartition) return;
   // SECURITY: derive origin from the actual tab URL, NOT from payload.origin.
   // A guest page could otherwise lie and offer to save credentials for a
   // different site, tricking the user into pinning attacker creds to a bank.
@@ -4260,6 +4264,12 @@ function recordHistory(tab) {
 
 // ─── Discord Rich Presence ───────────────────────────────────────────────────
 function updateDiscordActivity() {
+  // Rich presence publishes the active tab's title and hostname to Discord. A
+  // private window must never reach it — the same rule history already follows.
+  if (window.privoo?.incognitoPartition) {
+    try { window.privoo?.setDiscordActivity?.(null); } catch { /* ignore */ }
+    return;
+  }
   if (!settings?.discordRpc || !window.privoo?.setDiscordActivity) return;
   const tab = activeTab();
   if (!tab) { window.privoo.setDiscordActivity(null); return; }
@@ -4409,7 +4419,9 @@ const triggerSuggest = debounce(async (q) => {
 
   // Search suggestions (remote, proxied)
   let remote = [];
-  if (settings?.searchSuggestions !== false) {
+  // Remote suggestions hand what you type to the search engine before you press
+  // Enter, so they are opt-in and never fire from a private window.
+  if (settings?.searchSuggestions === true && !window.privoo?.incognitoPartition) {
     try { remote = await window.privoo.getSuggestions(q, settings?.searchEngine) || []; } catch {}
   }
   if (myGen !== _sugGen) return;
@@ -11674,7 +11686,7 @@ function _renderCmdp(query) {
     _cpSection(frag, 'Open tabs');
     mTabs.forEach(function(t) {
       _cpItem(frag, {
-        iconHtml: '<img src="https://www.google.com/s2/favicons?domain=' + _cpHost(t.url) + '&sz=16" width="16" height="16" style="border-radius:2px" onerror="this.style.display=\'none\'"/>',
+        iconHtml: _cpFavLetter(t.url),
         title: t.title || t.url,
         sub: displayUrl(t.url),
         onSelect: function() { activateTab(t.id); closeCmdPalette(); },
@@ -11704,7 +11716,7 @@ function _renderCmdp(query) {
     _cpSection(frag, 'Bookmarks');
     mBms.forEach(function(b) {
       _cpItem(frag, {
-        iconHtml: '<img src="https://www.google.com/s2/favicons?domain=' + _cpHost(b.url) + '&sz=16" width="16" height="16" style="border-radius:2px" onerror="this.style.display=\'none\'"/>',
+        iconHtml: _cpFavLetter(b.url),
         title: b.name,
         sub: displayUrl(b.url),
         onSelect: function() { createTab(b.url); closeCmdPalette(); },
@@ -11722,6 +11734,17 @@ function _cpSection(frag, label) {
   el.textContent = label;
   frag.appendChild(el);
 }
+// Letter tile for the command palette. It replaced a per-host <img> pointing at
+// Google's favicon service, which told Google every tab and bookmark the palette
+// listed while the user was typing.
+function _cpFavLetter(url) {
+  const host = (_cpHost(url) || '?').replace(/^www\./, '');
+  const ch = _cpEsc((host[0] || '?').toUpperCase());
+  return '<span style="width:16px;height:16px;display:flex;align-items:center;' +
+         'justify-content:center;font-size:9px;font-weight:600;border-radius:3px;' +
+         'background:rgba(127,127,127,.18);color:inherit">' + ch + '</span>';
+}
+
 function _cpItem(frag, opts) {
   const el = document.createElement('div');
   el.className = 'cmdp-item';
