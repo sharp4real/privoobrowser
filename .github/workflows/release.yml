@@ -1,9 +1,15 @@
 name: Build & Release
 
+# A v* tag publishes that tag. A push to main is checked against package.json
+# and publishes only when the version it names has no tag yet — so bumping the
+# version is enough to cut a release, without hand-creating tags. (GitHub runs
+# the whole workflow for a tag push regardless of these path filters.)
 on:
   push:
     tags:
       - "v*"
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -13,8 +19,50 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # Works out which version this run is for and whether it still needs
+  # publishing. A push to main only reaches the build jobs when package.json
+  # names a version that has no tag yet, so bumping the version and merging is
+  # all it takes to cut a release — no manual tagging, and no rebuild of a
+  # version that already shipped.
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      release: ${{ steps.meta.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version and whether it needs a release
+        id: meta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v$VERSION"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "Tag push: publishing $TAG"
+            exit 0
+          fi
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/git/ref/tags/$TAG")
+          if [ "$CODE" = "200" ]; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "$TAG is already published — nothing to do."
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "$TAG does not exist yet — publishing."
+          fi
+
   build-windows:
     runs-on: windows-latest
+    needs: meta
+    if: needs.meta.outputs.release == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -123,18 +171,20 @@ jobs:
           console.log('size:', size);
 
       - name: Upload release assets
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.meta.outputs.tag }}
           draft: false
-          name: Privoo ${{ github.ref_name }}
-          body: "Privoo Browser ${{ github.ref_name }}. No telemetry. No tracking. No data collection."
+          name: Privoo ${{ needs.meta.outputs.tag }}
+          body: "Privoo Browser ${{ needs.meta.outputs.tag }}. No telemetry. No tracking. No data collection."
           files: |
             dist/Privoo-Setup-*.exe
             dist/latest.yml
 
   build-mac:
     runs-on: macos-latest
+    needs: meta
+    if: needs.meta.outputs.release == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -169,12 +219,12 @@ jobs:
         run: npm run dist:mac
 
       - name: Upload release assets
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.meta.outputs.tag }}
           draft: false
-          name: Privoo ${{ github.ref_name }}
-          body: "Privoo Browser ${{ github.ref_name }}. No telemetry. No tracking. No data collection."
+          name: Privoo ${{ needs.meta.outputs.tag }}
+          body: "Privoo Browser ${{ needs.meta.outputs.tag }}. No telemetry. No tracking. No data collection."
           fail_on_unmatched_files: false
           files: |
             dist/*.dmg
@@ -185,6 +235,8 @@ jobs:
 
   build-linux:
     runs-on: ubuntu-latest
+    needs: meta
+    if: needs.meta.outputs.release == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -217,12 +269,12 @@ jobs:
         run: npm run dist:linux
 
       - name: Upload release assets
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.meta.outputs.tag }}
           draft: false
-          name: Privoo ${{ github.ref_name }}
-          body: "Privoo Browser ${{ github.ref_name }}. No telemetry. No tracking. No data collection."
+          name: Privoo ${{ needs.meta.outputs.tag }}
+          body: "Privoo Browser ${{ needs.meta.outputs.tag }}. No telemetry. No tracking. No data collection."
           files: |
             dist/*.AppImage
             dist/*.deb
