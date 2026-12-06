@@ -419,3 +419,72 @@ input[type="checkbox"]:focus-visible {
   outline-offset: 2px;
 }
 input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+
+/* ════════════════════════════════════════════════════════════════════
+   6.0.6 — finish pass for the internal pages
+
+   Additive, token-driven polish only. Each page keeps its own layout; this
+   refines the shared components so Settings, History, Downloads,
+   Bookmarks, Extensions, News and AI all feel like one product.
+   ════════════════════════════════════════════════════════════════════ */
+
+.card,
+.credits-card,
+.ext-grid > *,
+.whats-new-card {
+  border-radius: 16px;
+  transition: border-color var(--t-fast, .13s) ease, background .13s ease;
+}
+.card:hover { border-color: var(--o-line-2); }
+
+.nav-btn { border-radius: 10px; }
+.nav-btn.active { box-shadow: inset 2px 0 0 var(--accent); }
+
+header .settings-search,
+.search-wrap input {
+  border-radius: 12px;
+  transition: background .13s ease, box-shadow .2s ease;
+}
+header .settings-search:focus,
+.search-wrap input:focus {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.btn, .mbtn, .id-btn, .toolbar-btn, .hdr-btn,
+.act-btn, .header-btn, .choose-btn, .open-btn, .dl-act,
+.modal-btn, .ext-toggle, .ext-remove {
+  border-radius: 11px;
+  transition: background .12s ease, border-color .12s ease, transform .12s ease;
+}
+.btn:active, .mbtn:active, .id-btn:active, .dl-act:active,
+.ext-toggle:active, .ext-remove:active { transform: scale(.97); }
+.btn:focus-visible, .mbtn:focus-visible, .id-btn:focus-visible,
+.dl-act:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+
+input[type="text"], input[type="search"], input[type="password"],
+input[type="number"], input[type="url"], select, textarea {
+  border-radius: 11px;
+}
+input[type="text"]:focus, input[type="search"]:focus,
+input[type="password"]:focus, input[type="url"]:focus,
+select:focus, textarea:focus { border-color: var(--o-line-2); }
+
+/* Rows keep their hover affordance, softened into a rounded pill. */
+.hist-body > *, .dl-body > * {
+  transition: background .12s ease;
+  border-radius: 11px;
+}
+.bm-item, .id-item { border-radius: 12px; }
+
+/* Modals rise rather than appearing outright. */
+.modal, #ql-modal, #custom-modal { animation: pv-rise .2s cubic-bezier(.16,1,.3,1); }
+@keyframes pv-rise {
+  from { opacity: 0; transform: translateY(6px) scale(.985); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .modal, #ql-modal, #custom-modal { animation: none; } }
+
+/* Pills and badges get one weight and one shape. */
+.ext-tag, .id-default-pill, .ollama-badge, .by-privoo, .ext-status {
+  letter-spacing: .01em;
+}

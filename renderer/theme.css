@@ -2903,3 +2903,211 @@ input[type="checkbox"]:focus-visible {
   outline-offset: 2px;
 }
 input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+
+/* ════════════════════════════════════════════════════════════════════
+   6.0.6 — finish pass
+
+   Everything here is additive: it refines the existing components through
+   the tokens already declared in styles.css, so no layout or markup has to
+   change for the chrome to read as current. Tokens first, components after.
+   ════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* Softer, slightly larger geometry. The old scale was tight enough that a
+     popover and a text field shared almost the same corner. */
+  --r-xs: 8px;
+  --r-sm: 11px;
+  --r-md: 15px;
+  --r-lg: 22px;
+
+  /* Elevation: a tight contact shadow plus a wide, very soft ambient one.
+     One blurry shadow alone reads as a smudge rather than as height. */
+  --shadow:       0 1px 2px rgba(16,16,20,.07), 0 6px 18px -4px rgba(16,16,20,.09);
+  --panel-shadow: 0 28px 70px -22px rgba(16,16,20,.30), 0 6px 18px rgba(16,16,20,.08);
+  --ring:         0 0 0 3px var(--accent-soft);
+
+  --t-fast: .12s;
+  --t-med:  .20s;
+  --ease:   cubic-bezier(.22,.8,.28,1);
+  --ease-out: cubic-bezier(.16,1,.3,1);
+}
+
+body.dark {
+  --shadow:       0 1px 3px rgba(0,0,0,.40), 0 8px 24px -6px rgba(0,0,0,.45);
+  --panel-shadow: 0 32px 80px -24px rgba(0,0,0,.65), 0 8px 22px rgba(0,0,0,.35);
+}
+
+/* ── Tabs ──────────────────────────────────────────────────────────────
+   The close button and the audio indicator fade in on hover instead of
+   sitting there at full weight on every tab forever. */
+.tab-title { transition: color var(--t-fast) var(--ease); }
+.tab-close,
+.tab-audio-ind,
+.tab-reaction,
+.tab-react-btn {
+  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+  transform: scale(.9);
+}
+/* Hide the hover-only affordances on a resting tab — but never on the two
+   halves of a split view, whose close buttons are deliberately always
+   visible (styles.css sets their opacity to .85 so each half reads as
+   independently closable). */
+.tab:not(.split-left):not(.split-right) .tab-close,
+.tab:not(.split-left):not(.split-right) .tab-audio-ind,
+.tab:not(.split-left):not(.split-right) .tab-reaction,
+.tab:not(.split-left):not(.split-right) .tab-react-btn {
+  opacity: 0;
+}
+.tab:hover .tab-close,
+.tab:hover .tab-audio-ind,
+.tab:hover .tab-reaction,
+.tab:hover .tab-react-btn,
+.tab.active .tab-close,
+.tab.active .tab-audio-ind,
+.tab.active .tab-reaction,
+.tab.active .tab-react-btn,
+.tab:focus-within .tab-close {
+  opacity: 1;
+  transform: scale(1);
+}
+.tab.split-left .tab-close,
+.tab.split-right .tab-close { opacity: .85; }
+
+/* ── Toolbar buttons ──────────────────────────────────────────────────
+   A softer press: the button sinks a hair rather than snapping. */
+.tb-btn, .strip-btn {
+  border-radius: var(--r-sm);
+  transition: background var(--t-fast) var(--ease),
+              transform var(--t-fast) var(--ease),
+              color var(--t-fast) var(--ease);
+}
+.tb-btn:hover, .strip-btn:hover { background: var(--hover); }
+.tb-btn:active, .strip-btn:active { transform: scale(.94); }
+.tb-btn:focus-visible, .strip-btn:focus-visible { box-shadow: var(--ring); }
+
+/* ── Omnibox ──────────────────────────────────────────────────────────
+   Focus firms the hairline and lifts the field by one step, which is the
+   only place the address bar should draw attention to itself. */
+#omnibox-outer, #omnibox-wrap { transition: box-shadow var(--t-med) var(--ease); }
+#omnibox-wrap {
+  border-radius: var(--r-md);
+  transition: background var(--t-fast) var(--ease), box-shadow var(--t-med) var(--ease);
+}
+#omnibox:focus-visible { outline: none; }
+#omnibox-wrap:focus-within {
+  background: var(--surface-1);
+  box-shadow: 0 1px 2px rgba(16,16,20,.06), 0 0 0 1px var(--border-strong), var(--ring);
+}
+
+/* ── Popovers, menus and previews ────────────────────────────────────
+   One entrance for every floating surface: it rises from just below the
+   anchor rather than appearing outright. */
+.menu, .context-menu, .popover,
+.toolbar-popover, .search-popup-card, .customize-panel, .tab-preview {
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  box-shadow: var(--panel-shadow);
+  animation: pv-rise var(--t-med) var(--ease-out);
+}
+@keyframes pv-rise {
+  from { opacity: 0; transform: translateY(4px) scale(.985); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu, .context-menu, .popover, .toolbar-popover,
+  .search-popup-card, .customize-panel, .tab-preview { animation: none; }
+}
+
+.toolbar-popover-head { border-bottom: 1px solid var(--border); }
+.toolbar-popover-body { background: transparent; }
+
+.menu-item {
+  border-radius: var(--r-xs);
+  margin: 1px 4px;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--hover); }
+.menu-item:focus-visible { outline: none; box-shadow: var(--ring); }
+.menu-label { color: var(--faint); letter-spacing: .04em; text-transform: uppercase; }
+.menu-ver { color: var(--faint); }
+
+/* Tab preview: a picture of the page, so it gets the glass rather than
+   another flat panel. */
+.tab-preview {
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  padding: 8px;
+}
+.tab-preview-title { font-weight: 550; letter-spacing: -.01em; }
+.tab-preview-shot, .tab-preview-fallback {
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+/* The Spotlight search popover shares the same recipe. */
+.search-popup-card {
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  border-radius: var(--r-lg);
+  padding: 10px;
+}
+.search-popup-input {
+  border-radius: var(--r-md);
+  transition: background var(--t-fast) var(--ease), box-shadow var(--t-med) var(--ease);
+}
+.search-popup-input:focus {
+  background: var(--surface-1);
+  box-shadow: var(--ring);
+}
+
+/* ── Sidebar panel ───────────────────────────────────────────────────
+   The web panel is a window inside a window: it keeps its own edge. */
+.sidebar-panel {
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.sidebar-panel-header {
+  background: var(--toolbar);
+  border-bottom: 1px solid var(--border);
+}
+.sidebar-panel-nav {
+  border-radius: var(--r-xs);
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.sidebar-panel-nav:hover { background: var(--hover); color: var(--text); }
+.sidebar-panel-title { font-weight: 550; letter-spacing: -.01em; }
+.sidebar-rail { gap: 2px; }
+.sidebar-rail > * { border-radius: var(--r-sm); }
+
+/* Tab search popover. */
+.tab-search {
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  box-shadow: var(--panel-shadow);
+}
+.ts-search { border-radius: var(--r-sm); }
+
+/* ── Focus strip ─────────────────────────────────────────────────────
+   Reveal the toolbar smoothly rather than snapping it into place. */
+.focus-strip {
+  transition: background var(--t-med) var(--ease), opacity var(--t-med) var(--ease);
+}
+
+/* ── Scrollbars ──────────────────────────────────────────────────────
+   The same hover-revealed thumb the internal pages use, so the chrome and
+   its own pages scroll alike. */
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+:hover::-webkit-scrollbar-thumb { background: var(--active); background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-strong); background-clip: content-box; }
+
+/* ── Selection ──────────────────────────────────────────────────────── */
+::selection { background: var(--accent); color: var(--on-accent); }

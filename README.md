@@ -16,6 +16,35 @@ Everything you do stays on your device.
 
 ---
 
+## What's new in 6.0.6
+
+A hardening and polish release.
+
+- **One permission policy.** The synchronous permission check used to answer
+  "granted" for everything, so a page could probe geolocation, notifications,
+  MIDI, HID, serial and USB even when the prompt path would have denied them.
+  Both paths now go through the same decision, and idle detection and
+  `openExternal` are denied outright.
+- **External links are filtered.** A page can no longer hand an arbitrary URL
+  to `shell.openExternal`; only `http`, `https`, `mailto` and `tel` leave the
+  browser, and anything else is refused and logged.
+- **A CSP on every `privoo://` page.** Injected markup can no longer pull a
+  remote script into a privileged internal page, and remote frames cannot be
+  used to reach a privileged origin.
+- **Renaming a profile keeps its avatar.** A name-only edit to the built-in
+  profile used to blank its avatar; `undefined` now means "not part of this
+  edit".
+- **One default, not two.** The new-tab clock was declared twice in the
+  settings defaults, so the later, stale one silently won.
+- **New icon set** — a fresh mark rendered into a multi-resolution `.ico`, a
+  real `.icns`, and the 1024px `.png`.
+- **A finish pass on the chrome and on its own pages**: softer elevation,
+  larger corner geometry, popovers that rise into place, hover-only tab
+  affordances, a focused address bar that lifts by one step, and matching
+  scrollbars and selection colours everywhere.
+
+---
+
 ## Why Privoo
 
 Most browsers monetise your attention. Privoo doesn't. It ships with a serious

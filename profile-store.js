@@ -99,13 +99,25 @@ function create({ name, avatar = '' }) {
 function update(id, patch) {
   if (!id || id === 'default') {
     // The built-in profile's name/avatar live in prefs (no registry row).
-    savePrefs({ defaultName: patch.name || 'Default', defaultAvatar: patch.avatar || '' });
+    // Only write the fields the caller actually sent. The rename box sends a
+    // name and no avatar, and the old unconditional write cleared the stored
+    // avatar every time the built-in profile was renamed.
+    const next = {};
+    if (patch.name !== undefined) next.defaultName = String(patch.name || '').trim() || 'Default';
+    if (patch.avatar !== undefined) next.defaultAvatar = patch.avatar || '';
+    if (Object.keys(next).length) savePrefs(next);
     return defaultProfile();
   }
   const list = loadAll();
   const idx = list.findIndex((p) => p.id === id);
   if (idx < 0) throw new Error('Profile not found: ' + id);
-  list[idx] = { ...list[idx], ...patch };
+  // `undefined` means "not part of this edit", not "clear this field" — a
+  // rename that omits avatar must not drop the avatar already stored.
+  const clean = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined) clean[key] = value;
+  }
+  list[idx] = { ...list[idx], ...clean };
   saveAll(list);
   return list[idx];
 }

@@ -1020,6 +1020,30 @@ function buildPrivooProtocolHandler() {
         headers: {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'no-store',
+          // Every privoo:// page is privileged: it talks to the main process
+          // over IPC, and some of it holds provider API keys that the AI
+          // window types in. A CSP on those responses is the last line of
+          // defence — if a page ever renders attacker-controlled markup, an
+          // injected <script> cannot pull in a remote payload, and a remote
+          // frame cannot be used to reach the privileged origin.
+          // 'unsafe-inline' is required: these pages are single-file HTML
+          // with their own inline <script>/<style> blocks. 'self' covers the
+          // shared page-theme.css and the privoo:// assets; https/http are
+          // allowed for images/media the user has chosen and for AI endpoints
+          // the settings page talks to directly.
+          'content-security-policy': [
+            "default-src 'self'",
+            "script-src 'self' 'unsafe-inline'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob: file: https: http:",
+            "media-src 'self' data: blob: file: https: http:",
+            "font-src 'self' data: https:",
+            "connect-src 'self' https: http:",
+            "frame-src 'self' https: http:",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "form-action 'none'",
+          ].join('; '),
         },
       });
     } catch {
@@ -2797,6 +2821,49 @@ function flushAllCookieStores() {
   }
 }
 
+// ── Permission policy ────────────────────────────────────────────────────
+// One policy, consulted from both the asynchronous request handler (which can
+// show a prompt) and the synchronous check handler (which cannot, and which
+// Chromium asks far more often — feature detection, navigator.permissions
+// queries, iframe inheritance). The check handler used to return true for
+// everything, so those checks reported "granted" for permissions the prompt
+// path would have denied.
+function permissionAllowed(permission, settings) {
+  if (permission === 'geolocation') return !!settings.allowGeolocation;
+  // Hard-deny APIs with no real use in a privacy browser. We deliberately do
+  // NOT block publickey-credentials-{get,create} — modern OAuth hands out the
+  // auth token via WebAuthn / the Credentials API, and denying it causes
+  // blank result pages and "verify your account" loops.
+  const denied = [
+    'notifications', 'midi', 'midiSysex', 'hid', 'serial', 'usb',
+    // Fingerprinting surfaces: an idle detector reports whether the machine is
+    // in use, and openExternal hands a page-supplied URL to another app.
+    'idle-detection', 'openExternal',
+  ];
+  return !denied.includes(permission);
+}
+
+// ── External links ─────────────────────────────────────────────────────
+// shell.openExternal hands a URL to whatever the OS has registered for that
+// scheme, and the URL comes from a page. Left unfiltered, a page (or a
+// compromised renderer) could launch any app protocol installed on the machine
+// with attacker-chosen arguments. Only these schemes are ever meant to leave
+// Privoo; everything else is refused and logged.
+const OPEN_EXTERNAL_SCHEMES = new Set(['http:', 'https:', 'mailto:', 'tel:']);
+function openExternalSafely(rawUrl) {
+  try {
+    const url = new URL(String(rawUrl));
+    if (!OPEN_EXTERNAL_SCHEMES.has(url.protocol)) {
+      console.warn('Privoo: refused to open external scheme', url.protocol);
+      return false;
+    }
+    shell.openExternal(url.toString());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function hardenSession(sess) {
   await setupAdBlocking(sess);
   setupHeaderPrivacy(sess);
@@ -2805,19 +2872,12 @@ async function hardenSession(sess) {
   applyProxyToSession(sess, settingsStore.load());
   sess.cookies.on('changed', () => scheduleCookieFlush(sess));
 
-  sess.setPermissionRequestHandler((wc, permission, cb) => {
-    const settings = settingsStore.load();
-    if (permission === 'geolocation') return cb(!!settings.allowGeolocation);
-    // Hard-deny APIs that have no real use in a privacy browser. We deliberately
-    // do NOT block publickey-credentials-{get,create} — modern OAuth (Google
-    // gsi/transform, Microsoft, GitHub etc.) hands out the auth token via the
-    // WebAuthn / Credentials API, and denying it causes blank result pages and
-    // "verify your account" loops. Users can still dismiss the Windows Hello
-    // prompt if they don't want to use a passkey.
-    const denied = ['notifications', 'midi', 'midiSysex', 'hid', 'serial', 'usb'];
-    cb(!denied.includes(permission));
+  sess.setPermissionRequestHandler((_wc, permission, cb) => {
+    cb(permissionAllowed(permission, settingsStore.load()));
   });
-  sess.setPermissionCheckHandler(() => true);
+  sess.setPermissionCheckHandler((_wc, permission) => {
+    return permissionAllowed(permission, settingsStore.load());
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -3710,7 +3770,7 @@ app.on('web-contents-created', (_event, contents) => {
     // so the opener page keeps its in-browser fallback; any other app protocol
     // is handed to the OS.
     if (!isWebScheme(url)) {
-      if (!isMobileDeepLink(url)) { try { shell.openExternal(url); } catch {} }
+      if (!isMobileDeepLink(url)) { try { openExternalSafely(url); } catch {} }
       return { action: 'deny' };
     }
 
@@ -3852,7 +3912,7 @@ app.on('web-contents-created', (_event, contents) => {
     pc.setWindowOpenHandler(({ url, disposition, features, frameName }) => {
       // Custom (non-web) scheme — drop mobile app links, hand the rest to the OS.
       if (!isWebScheme(url)) {
-        if (!isMobileDeepLink(url)) { try { shell.openExternal(url); } catch {} }
+        if (!isMobileDeepLink(url)) { try { openExternalSafely(url); } catch {} }
         return { action: 'deny' };
       }
       const feat = String(features || '');
@@ -4198,7 +4258,7 @@ app.on('web-contents-created', (_event, contents) => {
 
     if (!isWebScheme(url)) {
       event.preventDefault();
-      if (!isMobileDeepLink(url)) { try { shell.openExternal(url); } catch {} }
+      if (!isMobileDeepLink(url)) { try { openExternalSafely(url); } catch {} }
       return;
     }
 
@@ -4264,7 +4324,7 @@ app.on('web-contents-created', (_event, contents) => {
         const u = e && e.url;
         if (!u || isWebScheme(u)) return;
         e.preventDefault();
-        if (!isMobileDeepLink(u)) { try { shell.openExternal(u); } catch {} }
+        if (!isMobileDeepLink(u)) { try { openExternalSafely(u); } catch {} }
       } catch {}
     });
   } catch {}

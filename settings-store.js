@@ -145,14 +145,6 @@ const DEFAULTS = {
   canvasSpoofing: true,
   webrtcProtection: true,
   doNotTrack: true,
-  // Warn before following a pasted link that looks like it is pretending to
-  // be somewhere else. See looksSuspiciousUrl() in renderer.js for what
-  // "looks like" means — it is deliberately a short list of things that are
-  // almost never innocent, because a warning people learn to click through
-  // is worse than no warning.
-  // Thumbnail of a page when you rest on its tab. Costs one capturePage()
-  // per tab per navigation, cached in between — but it is a picture of what
-  // you were doing appearing on hover, so it gets a switch.
   // A one-time note at the top of Settings saying what is already protecting
   // you. Dated key, like the other one-time notes: a future message gets its
   // own rather than re-showing itself to people who dismissed this one.
@@ -180,6 +172,9 @@ const DEFAULTS = {
   readAloudKeys: true,
   readAloudRate: 100,
 
+  // Thumbnail of a page when you rest on its tab. Costs one capturePage()
+  // per tab per navigation, cached in between — but it is a picture of what
+  // you were doing appearing on hover, so it gets a switch.
   tabHoverPreview: true,
   // Tab Snooze. A tab you have not looked at in a while lets go of its page
   // and keeps only its title, favicon and address; touching it loads the page
@@ -195,6 +190,11 @@ const DEFAULTS = {
   // rather than resetting this one, so nobody who has already seen this
   // message sees it again.
   noteNepalChinaFloods2026: false,
+  // Warn before following a pasted link that looks like it is pretending to
+  // be somewhere else. See looksSuspiciousUrl() in renderer.js for what
+  // "looks like" means — it is deliberately a short list of things that are
+  // almost never innocent, because a warning people learn to click through
+  // is worse than no warning.
   pasteProtection: true,
   // Only let a page open a new tab or window if the user just interacted with
   // it. Blocks popunders and the redirect-on-any-click pattern without
@@ -249,7 +249,7 @@ const DEFAULTS = {
   ],
 
   // New tab
-  ntpShowClock: true,
+  ntpShowClock: true,        // show a clock on the new tab page
   ntpShowStats: false,       // privacy widget — opt in from Settings → New tab
   // Optional "Privoo News" link on the Speed Dial (off by default). The news
   // itself lives at privoo://news and auto-opens after setup / an update.
@@ -404,7 +404,6 @@ const DEFAULTS = {
   musicEnabled: false,
   musicVolume: 0.5,
   ntpShowWeather: false,
-  ntpShowClock: false,    // show a clock on the new tab page
   weatherLocation: '',
   /** Spoof navigator.geolocation for pages (injected). */
   geoSpoofEnabled: false,
@@ -496,6 +495,7 @@ const MIGRATIONS_ALREADY_APPLIED = {
   quietUi1Applied: true,
   qlSeedClear1Applied: true,
   downloadsBtn1Applied: true,
+  extButtonPinned1Applied: true,
   onyx1Applied: true,
   randomWp1Applied: true,
 };
