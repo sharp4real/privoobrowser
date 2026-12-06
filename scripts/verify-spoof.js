@@ -36,7 +36,7 @@ function nativeFn(name) {
 
 function run(hostname) {
   const navigator = {
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Privoo/6.0.6 Safari/537.36',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Privoo/6.0.7 Safari/537.36',
     language: 'en-GB',
     languages: ['en-GB', 'en'],
     platform: 'Win32',

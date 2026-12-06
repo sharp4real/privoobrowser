@@ -16,6 +16,22 @@ Everything you do stays on your device.
 
 ---
 
+## What's new in 6.0.7
+
+A new mark, drawn rather than generated.
+
+- **The icon is a vector again.** `logo.svg` is the source: a stem, a solid
+  round bowl and the green counter dot on the cream tile, four shapes on a
+  1024-unit grid with no gradients and no effects. `logo.png`, `logo.ico`
+  (16–256px) and `logo.icns` (16–1024px) are all rasterised from that file, so
+  every size is sharp instead of being resampled from a picture.
+- **Mobile View is sandboxed like the main window.** Its webview used to inherit
+  whatever the phone-frame page's markup asked for; it now gets
+  `nodeIntegration` off, `contextIsolation` on, a cleared preload, and no
+  `data:`/`javascript:` guests.
+- **The last page-facing external link goes through the scheme allowlist**, so
+  nothing a page can reach hands an arbitrary URL to the OS.
+
 ## What's new in 6.0.6
 
 A hardening and polish release.
@@ -36,8 +52,6 @@ A hardening and polish release.
   edit".
 - **One default, not two.** The new-tab clock was declared twice in the
   settings defaults, so the later, stale one silently won.
-- **New icon set** — a fresh mark rendered into a multi-resolution `.ico`, a
-  real `.icns`, and the 1024px `.png`.
 - **A finish pass on the chrome and on its own pages**: softer elevation,
   larger corner geometry, popovers that rise into place, hover-only tab
   affordances, a focused address bar that lifts by one step, and matching

@@ -1103,7 +1103,7 @@ body.dark .tab.active {
   border-radius: 2px;
   /* `contain` preserves aspect ratio (no cropping). image-rendering hint
      tells Chromium to use a higher-quality filter when scaling a large
-     PNG (like logo.png at native 512px) down to 16px. */
+     PNG (like logo.png at native 1024px) down to 16px. */
   background-size: contain;
   background-position: center;
   background-repeat: no-repeat;
